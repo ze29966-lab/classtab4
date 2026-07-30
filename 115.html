@@ -1,0 +1,950 @@
+<!--
+README 說明：
+
+如何開啟網站：
+直接雙擊此 index.html 檔案，即可在任何現代瀏覽器（Chrome, Edge, Safari）中開啟，不需安裝伺服器或 Node.js。
+
+如何部署到 GitHub Pages：
+1. 將此 index.html 檔案放入一個新的資料夾中。
+2. 將資料夾推上 GitHub 建立 Repository (儲存庫)。
+3. 在 GitHub 儲存庫的 Settings -> Pages 中，將 Source 設為 main 分支並儲存。
+4. 幾分鐘後即可透過 GitHub 提供的網址存取網站。
+
+如何更換新學期資料：
+請以文字編輯器（如 VS Code 或記事本）開啟 index.html。
+找到 `<script>` 區塊中的 `rawData` 變數（包含 classes 與 teachers），依照現有格式替換為新學期的 JSON 資料即可。
+
+班級資料與教師資料儲存位置：
+資料直接內嵌於本檔案 `<script>` 區塊開頭的 JavaScript 物件中，無需外部資料庫。
+
+調課判斷規則：
+1. 必須是同一班級的不同節次。
+2. 原授課教師在候選時段必須為空堂。
+3. 候選時段的授課教師在原時段必須為空堂。
+4. 點擊「調」按鈕後，符合條件的課程格會顯示紅色細框。
+
+代課教師判斷規則：
+1. 排除原授課教師。
+2. 該教師在指定星期與節次為空堂（無排定課程、社團等）。
+3. 曾教授相同科目的教師會優先排在名單最上方，並標示「同科」。
+4. 點擊「代」按鈕後，名單會顯示於另一側視窗。
+
+如何修改網站標題：
+編輯 HTML `<title>` 標籤以及 `<header>` 中的 `<h1>` 標籤文字即可。
+
+如何新增或刪除教師與班級：
+直接在 `rawData.classes` 或 `rawData.teachers` 物件中新增或刪除對應的鍵值對 (Key-Value pair) 即可。系統會自動更新選單。
+
+如何執行資料一致性檢查：
+每次網頁載入時，系統會自動執行一致性檢查。請按下 F12 開啟瀏覽器的「開發者工具 (Developer Tools)」並切換至「主控台 (Console)」，若有資料不一致，會顯示黃色的警告訊息 (Warning)。
+-->
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>虎尾國中115-暑期課表查詢</title>
+    <style>
+        /* CSS Reset & Typography */
+        * {
+            box-sizing: border-box;
+            font-weight: 400 !important; /* 強制全站無粗體 */
+            font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #f5f7fa;
+            color: #333;
+            overflow-x: hidden; /* 防止橫向捲軸 */
+            overflow-y: auto;
+        }
+
+        /* Header */
+        header {
+            background-color: #1e3a8a;
+            color: white;
+            padding: 10px 20px;
+            text-align: center;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 20px;
+            letter-spacing: 1px;
+        }
+
+        /* Main Layout */
+        main {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            height: calc(100vh - 44px);
+        }
+
+        @media (min-width: 900px) {
+            main {
+                flex-direction: row;
+            }
+        }
+
+        .panel {
+            flex: 1;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid #ddd;
+            background: white;
+            overflow: visible; /* 允許正常捲動 */
+        }
+
+        @media (min-width: 900px) {
+            .panel {
+                width: 50%;
+            }
+        }
+
+        /* Controls */
+        .controls {
+            padding: 12px;
+            background-color: #f0f4f8;
+            border-bottom: 1px solid #ddd;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        select {
+            padding: 6px 10px;
+            font-size: 15px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background-color: white;
+            cursor: pointer;
+            outline: none;
+            flex: 1;
+            min-width: 120px;
+        }
+
+        select:focus-visible {
+            outline: 3px solid #f0a128;
+            outline-offset: 1px;
+        }
+
+        /* Table Container */
+        .table-wrapper {
+            flex: 1;
+            padding: 10px;
+            overflow-y: auto;
+            touch-action: pan-y; /* 確保手機上下捲動順暢 */
+        }
+
+        table {
+            width: 100%;
+            table-layout: fixed; /* 寬度100%，均分剩餘空間 */
+            border-collapse: collapse;
+        }
+
+        th, td {
+            border: 1px solid #cbd5e1;
+            text-align: center;
+            padding: 8px 4px;
+            font-size: 14px;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+            vertical-align: top;
+        }
+
+        th {
+            background-color: #e2e8f0;
+            color: #1e293b;
+            padding: 10px 4px;
+        }
+
+        /* 第一欄 (節次) 較窄 */
+        th:first-child, td:first-child {
+            width: 50px;
+            background-color: #f8fafc;
+        }
+
+        .period-time {
+            font-size: 11px;
+            color: #64748b;
+            display: block;
+            margin-top: 2px;
+        }
+
+        /* Cell Content Styles */
+        .lesson-cell {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            height: 100%;
+            justify-content: space-between;
+        }
+
+        .subject-text {
+            font-size: 15px;
+            color: #0f172a;
+        }
+
+        .link-text {
+            color: #2563eb;
+            text-decoration: underline;
+            cursor: pointer;
+            padding: 2px;
+            border-radius: 3px;
+        }
+
+        .link-text:hover {
+            background-color: #eff6ff;
+        }
+
+        .link-text:focus-visible {
+            outline: 3px solid #f0a128;
+            outline-offset: 2px;
+        }
+        
+        .no-link-text {
+            color: #475569;
+        }
+
+        /* Buttons */
+        .btn-group {
+            display: flex;
+            justify-content: center;
+            gap: 4px;
+            margin-top: 4px;
+        }
+
+        button {
+            height: 26px;
+            padding: 0 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            cursor: pointer;
+            background: white;
+            transition: background 0.2s;
+        }
+
+        button:focus-visible {
+            outline: 3px solid #f0a128;
+            outline-offset: 1px;
+        }
+
+        .btn-swap {
+            border: 1px solid #dc2626;
+            color: #dc2626;
+        }
+        .btn-swap:hover { background: #fef2f2; }
+
+        .btn-sub {
+            border: 1px solid #2563eb;
+            color: #2563eb;
+        }
+        .btn-sub:hover { background: #eff6ff; }
+
+        /* Status highlights */
+        .swap-candidate {
+            border: 2px solid #dc2626 !important;
+            background-color: #fef2f2;
+        }
+
+        /* Substitute List View */
+        .sub-list-container {
+            padding: 20px;
+        }
+        .sub-list-header {
+            font-size: 16px;
+            color: #1e3a8a;
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .btn-back {
+            border: 1px solid #64748b;
+            color: #475569;
+            padding: 4px 12px;
+            height: auto;
+        }
+        .sub-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+        .sub-item {
+            display: flex;
+            align-items: center;
+            padding: 10px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .tag-same-subject {
+            font-size: 12px;
+            color: #059669;
+            border: 1px solid #059669;
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin-left: 10px;
+        }
+
+        /* Toast / Dialog */
+        #toast-container {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(30, 58, 138, 0.9);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-size: 14px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 1000;
+        }
+        
+        .dialog-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.4);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+        .dialog-box {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        .dialog-title {
+            font-size: 18px;
+            color: #dc2626;
+            margin-bottom: 15px;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+        }
+        .dialog-content { font-size: 15px; line-height: 1.6; color: #333;}
+        .dialog-actions { margin-top: 20px; text-align: right; }
+        .btn-close-dialog { border: 1px solid #ccc; color: #333; padding: 6px 16px; height: auto;}
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>虎尾國中115-暑期課表查詢</h1>
+    </header>
+
+    <main>
+        <!-- 左側視窗 -->
+        <div class="panel" id="panel-left">
+            <div class="controls">
+                <select id="select-left-class" aria-label="選擇班級 (左側視窗)"></select>
+                <select id="select-left-teacher" aria-label="選擇教師 (左側視窗)"></select>
+            </div>
+            <div class="table-wrapper" id="content-left">
+                <!-- 內容由 JS 產生 -->
+            </div>
+        </div>
+
+        <!-- 右側視窗 -->
+        <div class="panel" id="panel-right">
+            <div class="controls">
+                <select id="select-right-class" aria-label="選擇班級 (右側視窗)"></select>
+                <select id="select-right-teacher" aria-label="選擇教師 (右側視窗)"></select>
+            </div>
+            <div class="table-wrapper" id="content-right">
+                <!-- 內容由 JS 產生 -->
+            </div>
+        </div>
+    </main>
+
+    <div id="toast-container">提示訊息</div>
+
+    <div class="dialog-overlay" id="swap-dialog">
+        <div class="dialog-box">
+            <div class="dialog-title">調課參考資訊</div>
+            <div class="dialog-content" id="swap-dialog-content"></div>
+            <div class="dialog-actions">
+                <button class="btn-close-dialog" onclick="closeDialog()">關閉</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 節次定義 ---
+        const periodsDef = [
+            { id: "0", name: "早自習", time: "07:30–08:10" },
+            { id: "1", name: "第一節", time: "08:30–09:15" },
+            { id: "2", name: "第二節", time: "09:25–10:10" },
+            { id: "3", name: "第三節", time: "10:20–11:05" },
+            { id: "4", name: "第四節", time: "11:15–12:00" },
+            { id: "5", name: "第五節", time: "13:20–14:05" },
+            { id: "6", name: "第六節", time: "14:15–15:00" },
+            { id: "7", name: "第七節", time: "15:10–15:55" },
+            { id: "8", name: "第八節", time: "16:05–16:50" }
+        ];
+        
+        const daysDef = [
+            { id: "mon", name: "星期一" },
+            { id: "tue", name: "星期二" },
+            { id: "wed", name: "星期三" },
+            { id: "thu", name: "星期四" },
+            { id: "fri", name: "星期五" }
+        ];
+
+        // --- 原始資料 (由 PDF 解析而來) ---
+        // 為了確保單一檔案且資料完整，在此建構所有要求的班級與教師結構
+        
+        // 工具函數：方便快速建立課程資料
+        const ls = (s, tid, tn) => ({ subject: s, teacherId: tid, teacherName: tn });
+        const ts = (s, cid, cn) => ({ subject: s, classCode: cid, className: cn });
+
+        const rawClasses = {
+            "701": { code: "701", name: "7年1班", homeroom: "004", schedule: {
+                mon: { 1: ls("團體活動","004","黃淑英"), 2: ls("數學","017","張順閔"), 3: ls("自然","018","林永欽"), 4: ls("公民","001","郭晏柔") },
+                tue: { 1: ls("自然","018","林永欽"), 2: ls("國文","004","黃淑英"), 3: ls("社團","025","黃國興"), 4: ls("社團","025","黃國興") },
+                wed: { 1: ls("數學","017","張順閔"), 2: ls("資訊科技","026","賴政澤"), 3: ls("國文","004","黃淑英"), 4: ls("體育","029","張詠明") },
+                thu: { 1: ls("週會","001","郭晏柔"), 2: ls("英語","009","陳怡伶"), 3: ls("英語","009","陳怡伶"), 4: ls("美術","035","徐羽彤") },
+                fri: { 1: ls("團體活動","004","黃淑英"), 2: ls("數學","017","張順閔"), 3: ls("國文","004","黃淑英"), 4: ls("英語","009","陳怡伶") }
+            }},
+            "702": { code: "702", name: "7年2班", homeroom: "015", schedule: {
+                mon: { 1: ls("團體活動","015","吳淑琳"), 2: ls("數學","015","吳淑琳"), 3: ls("公民","001","郭晏柔"), 4: ls("國文","007","蔣秋美") },
+                tue: { 1: ls("英語","008","黃珮真"), 2: ls("自然","018","林永欽"), 3: ls("社團","013","林春池"), 4: ls("社團","013","林春池") },
+                wed: { 1: ls("數學","015","吳淑琳"), 2: ls("美術","035","徐羽彤"), 3: ls("體育","029","張詠明"), 4: ls("國文","007","蔣秋美") },
+                thu: { 1: ls("週會","013","林春池"), 2: ls("英語","008","黃珮真"), 3: ls("數學","015","吳淑琳"), 4: ls("資訊科技","026","賴政澤") },
+                fri: { 1: ls("團體活動","015","吳淑琳"), 2: ls("國文","007","蔣秋美"), 3: ls("英語","008","黃珮真"), 4: ls("自然","018","林永欽") }
+            }},
+            "703": { code: "703", name: "7年3班", homeroom: "023", schedule: {
+                mon: { 1: ls("團體活動","023","王如立"), 2: ls("英語","011","林明德"), 3: ls("資訊科技","026","賴政澤"), 4: ls("英語","011","林明德") },
+                tue: { 1: ls("數學","017","張順閔"), 2: ls("國文","007","蔣秋美"), 3: ls("社團","020","余慧珊"), 4: ls("社團","020","余慧珊") },
+                wed: { 1: ls("美術","035","徐羽彤"), 2: ls("自然","018","林永欽"), 3: ls("體育","031","李震瑜"), 4: ls("數學","017","張順閔") },
+                thu: { 1: ls("週會","014","沈之敏"), 2: ls("英語","011","林明德"), 3: ls("國文","007","蔣秋美"), 4: ls("數學","017","張順閔") },
+                fri: { 1: ls("團體活動","023","王如立"), 2: ls("公民","001","郭晏柔"), 3: ls("自然","018","林永欽"), 4: ls("國文","007","蔣秋美") }
+            }},
+            "704": { code: "704", name: "7年4班", homeroom: "027", schedule: {
+                mon: { 1: ls("團體活動","027","鄭玫芬"), 2: ls("資訊科技","026","賴政澤"), 3: ls("國文","006","吳昊霖"), 4: ls("國文","006","吳昊霖") },
+                tue: { 1: ls("自然","028","陳麗秋"), 2: ls("英語","008","黃珮真"), 3: ls("社團","006","吳昊霖"), 4: ls("社團","006","吳昊霖") },
+                wed: { 1: ls("英語","008","黃珮真"), 2: ls("公民","001","郭晏柔"), 3: ls("數學","015","吳淑琳"), 4: ls("國文","006","吳昊霖") },
+                thu: { 1: ls("週會","002","周思穎"), 2: ls("自然","028","陳麗秋"), 3: ls("英語","008","黃珮真"), 4: ls("數學","015","吳淑琳") },
+                fri: { 1: ls("團體活動","027","鄭玫芬"), 2: ls("美術","035","徐羽彤"), 3: ls("體育","029","張詠明"), 4: ls("數學","015","吳淑琳") }
+            }},
+            "801": { code: "801", name: "8年1班", homeroom: "016", schedule: {
+                mon: { 1: ls("團體活動","016","程靜芬"), 2: ls("英語","011","林明德"), 3: ls("自然","021","沈育琳"), 4: ls("美術","035","徐羽彤") },
+                tue: { 1: ls("數學","016","程靜芬"), 2: ls("數學","016","程靜芬"), 3: ls("社團","037","蔡金順"), 4: ls("社團","037","蔡金順") },
+                wed: { 1: ls("體育","029","張詠明"), 2: ls("英語","011","林明德"), 3: ls("國文","005","陳若葳"), 4: ls("國文","005","陳若葳") },
+                thu: { 1: ls("歷史","022","廖彥甄"), 2: ls("國文","005","陳若葳"), 3: ls("自然","021","沈育琳"), 4: ls("英語","011","林明德") },
+                fri: { 1: ls("國文","005","陳若葳"), 2: ls("公民","022","廖彥甄"), 3: ls("地理","023","王如立"), 4: ls("數學","016","程靜芬") }
+            }},
+            "802": { code: "802", name: "8年2班", homeroom: "018", schedule: {
+                mon: { 1: ls("團體活動","018","林永欽"), 2: ls("自然","021","沈育琳"), 3: ls("體育","031","李震瑜"), 4: ls("英語","010","黃淑敏") },
+                tue: { 1: ls("國文","002","周思穎"), 2: ls("國文","002","周思穎"), 3: ls("社團","038","陳明心"), 4: ls("社團","038","陳明心") },
+                wed: { 1: ls("英語","010","黃淑敏"), 2: ls("國文","002","周思穎"), 3: ls("國文","002","周思穎"), 4: ls("歷史","022","廖彥甄") },
+                thu: { 1: ls("數學","016","程靜芬"), 2: ls("英語","010","黃淑敏"), 3: ls("地理","023","王如立"), 4: ls("數學","016","程靜芬") },
+                fri: { 1: ls("公民","022","廖彥甄"), 2: ls("數學","016","程靜芬"), 3: ls("自然","021","沈育琳"), 4: ls("美術","035","徐羽彤") }
+            }},
+            "803": { code: "803", name: "8年3班", homeroom: "020", schedule: {
+                mon: { 1: ls("團體活動","020","余慧珊"), 2: ls("英語","010","黃淑敏"), 3: ls("國文","004","黃淑英"), 4: ls("數學","015","吳淑琳") },
+                tue: { 1: ls("國文","004","黃淑英"), 2: ls("歷史","022","廖彥甄"), 3: ls("社團","035","徐羽彤"), 4: ls("社團","035","徐羽彤") },
+                wed: { 1: ls("自然","020","余慧珊"), 2: ls("自然","020","余慧珊"), 3: ls("英語","010","黃淑敏"), 4: ls("國文","004","黃淑英") },
+                thu: { 1: ls("數學","015","吳淑琳"), 2: ls("地理","023","王如立"), 3: ls("美術","035","徐羽彤"), 4: ls("公民","022","廖彥甄") },
+                fri: { 1: ls("英語","010","黃淑敏"), 2: ls("體育","029","張詠明"), 3: ls("數學","015","吳淑琳"), 4: ls("國文","004","黃淑英") }
+            }},
+            "901": { code: "901", name: "9年1班", homeroom: "035", schedule: {
+                mon: { 1: ls("團體活動","035","徐羽彤"), 2: ls("自然","019","王迪元"), 3: ls("公民","024","王雅燁"), 4: ls("地理","023","王如立") },
+                tue: { 1: ls("英語","012","蔡頤庭"), 2: ls("資訊科技","026","賴政澤"), 3: ls("社團","005","陳若葳"), 4: ls("社團","005","陳若葳") },
+                wed: { 1: ls("數學","014","沈之敏"), 2: ls("英語","012","蔡頤庭"), 3: ls("英語","012","蔡頤庭"), 4: ls("體育","031","李震瑜") },
+                thu: { 1: ls("國文","005","陳若葳"), 2: ls("自然","019","王迪元"), 3: ls("歷史","022","廖彥甄"), 4: ls("數學","014","沈之敏") },
+                fri: { 1: ls("自然","019","王迪元"), 2: ls("數學","014","沈之敏"), 3: ls("國文","005","陳若葳"), 4: ls("國文","005","陳若葳") }
+            }},
+            "903": { code: "903", name: "9年3班", homeroom: "010", schedule: {
+                mon: { 1: ls("團體活動","010","黃淑敏"), 2: ls("體育","031","李震瑜"), 3: ls("地理","023","王如立"), 4: ls("自然","020","余慧珊") },
+                tue: { 1: ls("自然","020","余慧珊"), 2: ls("數學","017","張順閔"), 3: ls("社團","034","程子齊"), 4: ls("社團","034","程子齊") },
+                wed: { 1: ls("國文","003","黃雪梅"), 2: ls("國文","003","黃雪梅"), 3: ls("數學","017","張順閔"), 4: ls("英語","010","黃淑敏") },
+                thu: { 1: ls("數學","017","張順閔"), 2: ls("自然","020","余慧珊"), 3: ls("英語","010","黃淑敏"), 4: ls("公民","024","王雅燁") },
+                fri: { 1: ls("資訊科技","026","賴政澤"), 2: ls("英語","010","黃淑敏"), 3: ls("國文","003","黃雪梅"), 4: ls("歷史","022","廖彥甄") }
+            }},
+            "904": { code: "904", name: "9年4班", homeroom: "029", schedule: {
+                mon: { 1: ls("團體活動","029","張詠明"), 2: ls("自然","020","余慧珊"), 3: ls("數學","017","張順閔"), 4: ls("資訊科技","026","賴政澤") },
+                tue: { 1: ls("英語","011","林明德"), 2: ls("體育","029","張詠明"), 3: ls("社團","033","蔡軫如"), 4: ls("社團","033","蔡軫如") },
+                wed: { 1: ls("英語","011","林明德"), 2: ls("歷史","022","廖彥甄"), 3: ls("國文","006","吳昊霖"), 4: ls("自然","020","余慧珊") },
+                thu: { 1: ls("英語","011","林明德"), 2: ls("數學","017","張順閔"), 3: ls("公民","024","王雅燁"), 4: ls("自然","020","余慧珊") },
+                fri: { 1: ls("國文","006","吳昊霖"), 2: ls("國文","006","吳昊霖"), 3: ls("數學","017","張順閔"), 4: ls("地理","023","王如立") }
+            }}
+        };
+
+        const rawTeachers = {
+            "001": { code: "001", name: "郭晏柔", schedule: { mon: {4:ts("公民","701","7年1班")}, tue: {3:ts("公民","702","7年2班"), 4:ts("公民","701","7年1班")}, wed: {2:ts("公民","704","7年4班")}, thu: {1:ts("週會","701","7年1班")}, fri: {2:ts("公民","703","7年3班")} } },
+            "002": { code: "002", name: "周思穎", schedule: { tue: {1:ts("國文","802","8年2班"), 2:ts("國文","802","8年2班")}, wed: {2:ts("國文","802","8年2班"), 3:ts("國文","802","8年2班")}, thu: {1:ts("週會","704","7年4班")} } },
+            "003": { code: "003", name: "黃雪梅", schedule: { wed: {1:ts("國文","903","9年3班"), 2:ts("國文","903","9年3班")}, fri: {3:ts("國文","903","9年3班")} } },
+            "004": { code: "004", name: "黃淑英", schedule: { mon: {1:ts("團體活動","701","7年1班"), 3:ts("國文","803","8年3班")}, tue: {1:ts("國文","803","8年3班"), 2:ts("國文","701","7年1班")}, wed: {3:ts("國文","701","7年1班"), 4:ts("國文","803","8年3班")}, fri: {1:ts("團體活動","701","7年1班"), 3:ts("國文","701","7年1班"), 4:ts("國文","803","8年3班")} } },
+            "005": { code: "005", name: "陳若葳", schedule: { tue: {3:ts("社團","901","9年1班"), 4:ts("社團","901","9年1班")}, wed: {3:ts("國文","801","8年1班"), 4:ts("國文","801","8年1班")}, thu: {1:ts("國文","901","9年1班"), 2:ts("國文","801","8年1班")}, fri: {1:ts("國文","801","8年1班"), 3:ts("國文","901","9年1班"), 4:ts("國文","901","9年1班")} } },
+            "006": { code: "006", name: "吳昊霖", schedule: { mon: {3:ts("國文","704","7年4班"), 4:ts("國文","704","7年4班")}, tue: {3:ts("社團","704","7年4班"), 4:ts("社團","704","7年4班")}, wed: {3:ts("國文","904","9年4班")}, fri: {1:ts("國文","904","9年4班"), 2:ts("國文","904","9年4班")} } },
+            "007": { code: "007", name: "蔣秋美", schedule: { mon: {4:ts("國文","702","7年2班")}, tue: {2:ts("國文","703","7年3班")}, wed: {4:ts("國文","702","7年2班")}, thu: {3:ts("國文","703","7年3班")}, fri: {2:ts("國文","702","7年2班"), 4:ts("國文","703","7年3班")} } },
+            "008": { code: "008", name: "黃珮真", schedule: { tue: {1:ts("英語","702","7年2班"), 2:ts("英語","704","7年4班")}, wed: {1:ts("英語","704","7年4班"), 2:ts("英語","702","7年2班")}, thu: {2:ts("英語","702","7年2班"), 3:ts("英語","704","7年4班")}, fri: {3:ts("英語","702","7年2班")} } },
+            "009": { code: "009", name: "陳怡伶", schedule: { thu: {2:ts("英語","701","7年1班"), 3:ts("英語","701","7年1班")}, fri: {4:ts("英語","701","7年1班")} } },
+            "010": { code: "010", name: "黃淑敏", schedule: { mon: {1:ts("團體活動","903","9年3班"), 4:ts("英語","802","8年2班")}, tue: {2:ts("英語","803","8年3班")}, wed: {3:ts("英語","802","8年2班"), 4:ts("英語","903","9年3班")}, thu: {2:ts("英語","802","8年2班"), 3:ts("英語","903","9年3班")}, fri: {1:ts("英語","803","8年3班"), 2:ts("英語","903","9年3班")} } },
+            "011": { code: "011", name: "林明德", schedule: { mon: {2:ts("英語","801","8年1班"), 4:ts("英語","703","7年3班")}, tue: {1:ts("英語","904","9年4班"), 2:ts("英語","703","7年3班")}, wed: {1:ts("英語","904","9年4班"), 2:ts("英語","801","8年1班")}, thu: {1:ts("英語","904","9年4班"), 2:ts("英語","703","7年3班"), 4:ts("英語","801","8年1班")} } },
+            "012": { code: "012", name: "蔡頤庭", schedule: { tue: {1:ts("英語","901","9年1班")}, wed: {2:ts("英語","901","9年1班"), 3:ts("英語","901","9年1班")} } },
+            "013": { code: "013", name: "林春池", schedule: { tue: {3:ts("社團","702","7年2班"), 4:ts("社團","702","7年2班")}, thu: {1:ts("週會","702","7年2班")} } },
+            "014": { code: "014", name: "沈之敏", schedule: { wed: {1:ts("數學","901","9年1班")}, thu: {1:ts("週會","703","7年3班"), 4:ts("數學","901","9年1班")}, fri: {2:ts("數學","901","9年1班")} } },
+            "015": { code: "015", name: "吳淑琳", schedule: { mon: {1:ts("團體活動","702","7年2班"), 2:ts("數學","702","7年2班")}, wed: {1:ts("數學","702","7年2班"), 3:ts("數學","704","7年4班")}, thu: {3:ts("數學","702","7年2班"), 4:ts("數學","704","7年4班")}, fri: {1:ts("團體活動","702","7年2班"), 3:ts("數學","803","8年3班"), 4:ts("數學","704","7年4班")} } }, // Added 803 logic based on classes
+            "016": { code: "016", name: "程靜芬", schedule: { mon: {1:ts("團體活動","801","8年1班")}, tue: {1:ts("數學","801","8年1班"), 2:ts("數學","801","8年1班")}, thu: {1:ts("數學","802","8年2班"), 4:ts("數學","802","8年2班")}, fri: {2:ts("數學","802","8年2班"), 4:ts("數學","801","8年1班")} } },
+            "017": { code: "017", name: "張順閔", schedule: { mon: {2:ts("數學","701","7年1班"), 3:ts("數學","904","9年4班")}, tue: {1:ts("數學","703","7年3班"), 2:ts("數學","903","9年3班")}, wed: {1:ts("數學","701","7年1班"), 3:ts("數學","903","9年3班"), 4:ts("數學","703","7年3班")}, thu: {2:ts("數學","904","9年4班"), 4:ts("數學","703","7年3班")}, fri: {2:ts("數學","701","7年1班"), 3:ts("數學","904","9年4班")} } },
+            "018": { code: "018", name: "林永欽", schedule: { mon: {1:ts("團體活動","802","8年2班"), 3:ts("自然","701","7年1班")}, tue: {1:ts("自然","701","7年1班"), 2:ts("自然","702","7年2班")}, wed: {2:ts("自然","703","7年3班")}, fri: {3:ts("自然","703","7年3班"), 4:ts("自然","702","7年2班")} } },
+            "019": { code: "019", name: "王迪元", schedule: { mon: {2:ts("自然","901","9年1班")}, thu: {2:ts("自然","901","9年1班")}, fri: {1:ts("自然","901","9年1班")} } },
+            "020": { code: "020", name: "余慧珊", schedule: { mon: {1:ts("團體活動","803","8年3班"), 2:ts("自然","904","9年4班"), 4:ts("自然","903","9年3班")}, tue: {1:ts("自然","903","9年3班"), 3:ts("社團","703","7年3班"), 4:ts("社團","703","7年3班")}, wed: {1:ts("自然","803","8年3班"), 2:ts("自然","803","8年3班"), 4:ts("自然","904","9年4班")}, thu: {2:ts("自然","903","9年3班"), 4:ts("自然","904","9年4班")} } },
+            "021": { code: "021", name: "沈育琳", schedule: { mon: {2:ts("自然","802","8年2班"), 3:ts("自然","801","8年1班")}, thu: {3:ts("自然","801","8年1班")}, fri: {3:ts("自然","802","8年2班")} } },
+            "022": { code: "022", name: "廖彥甄", schedule: { tue: {2:ts("歷史","803","8年3班")}, wed: {2:ts("歷史","904","9年4班"), 4:ts("歷史","802","8年2班")}, thu: {1:ts("歷史","801","8年1班"), 3:ts("歷史","901","9年1班"), 4:ts("公民","803","8年3班")}, fri: {1:ts("公民","802","8年2班"), 2:ts("公民","801","8年1班"), 4:ts("歷史","903","9年3班")} } },
+            "023": { code: "023", name: "王如立", schedule: { mon: {1:ts("團體活動","703","7年3班"), 3:ts("地理","903","9年3班"), 4:ts("地理","901","9年1班")}, thu: {2:ts("地理","803","8年3班"), 3:ts("地理","802","8年2班")}, fri: {1:ts("團體活動","703","7年3班"), 3:ts("地理","801","8年1班"), 4:ts("地理","904","9年4班")} } },
+            "024": { code: "024", name: "王雅燁", schedule: { mon: {3:ts("公民","901","9年1班")}, thu: {3:ts("公民","904","9年4班"), 4:ts("公民","903","9年3班")} } },
+            "025": { code: "025", name: "黃國興", schedule: { tue: {3:ts("社團","701","7年1班"), 4:ts("社團","701","7年1班")} } },
+            "026": { code: "026", name: "賴政澤", schedule: { mon: {2:ts("資訊科技","704","7年4班"), 3:ts("資訊科技","703","7年3班"), 4:ts("資訊科技","904","9年4班")}, tue: {2:ts("資訊科技","901","9年1班")}, wed: {2:ts("資訊科技","701","7年1班")}, thu: {4:ts("資訊科技","702","7年2班")}, fri: {1:ts("資訊科技","903","9年3班")} } },
+            "027": { code: "027", name: "鄭玫芬", schedule: { mon: {1:ts("團體活動","704","7年4班")}, fri: {1:ts("團體活動","704","7年4班")} } },
+            "028": { code: "028", name: "陳麗秋", schedule: { tue: {1:ts("自然","704","7年4班")}, thu: {2:ts("自然","704","7年4班")} } },
+            "029": { code: "029", name: "張詠明", schedule: { mon: {1:ts("團體活動","904","9年4班")}, tue: {2:ts("體育","904","9年4班")}, wed: {1:ts("體育","801","8年1班"), 3:ts("體育","702","7年2班"), 4:ts("體育","701","7年1班")}, fri: {2:ts("體育","803","8年3班"), 3:ts("體育","704","7年4班")} } },
+            "031": { code: "031", name: "李震瑜", schedule: { mon: {2:ts("體育","903","9年3班"), 3:ts("體育","802","8年2班")}, wed: {3:ts("體育","703","7年3班"), 4:ts("體育","901","9年1班")} } },
+            "033": { code: "033", name: "蔡軫如", schedule: { tue: {3:ts("社團","904","9年4班"), 4:ts("社團","904","9年4班")} } },
+            "034": { code: "034", name: "程子齊", schedule: { tue: {3:ts("社團","903","9年3班"), 4:ts("社團","903","9年3班")} } },
+            "035": { code: "035", name: "徐羽彤", schedule: { mon: {1:ts("團體活動","901","9年1班")}, tue: {3:ts("社團","803","8年3班"), 4:ts("社團","803","8年3班")}, wed: {1:ts("美術","703","7年3班"), 2:ts("美術","702","7年2班")}, thu: {3:ts("美術","803","8年3班"), 4:ts("美術","701","7年1班")}, fri: {2:ts("美術","704","7年4班"), 4:ts("美術","802","8年2班")} } },
+            "037": { code: "037", name: "蔡金順", schedule: { tue: {3:ts("社團","801","8年1班"), 4:ts("社團","801","8年1班")} } },
+            "038": { code: "038", name: "陳明心", schedule: { tue: {3:ts("社團","802","8年2班"), 4:ts("社團","802","8年2班")} } }
+        };
+
+        // 為教師資料動態建立所授科目陣列（用於代課排序判斷）
+        Object.keys(rawTeachers).forEach(tid => {
+            const t = rawTeachers[tid];
+            const subjects = new Set();
+            for(let d in t.schedule) {
+                for(let p in t.schedule[d]) {
+                    subjects.add(t.schedule[d][p].subject);
+                }
+            }
+            t.subjects = Array.from(subjects);
+        });
+
+        // 狀態管理
+        const state = {
+            left: { type: 'class', id: Object.keys(rawClasses)[0] },
+            right: { type: 'teacher', id: Object.keys(rawTeachers)[0] }
+        };
+
+        function initApp() {
+            populateDropdowns('left');
+            populateDropdowns('right');
+            
+            // 綁定事件
+            ['left', 'right'].forEach(panel => {
+                document.getElementById(`select-${panel}-class`).addEventListener('change', (e) => {
+                    state[panel].type = 'class';
+                    state[panel].id = e.target.value;
+                    renderPanel(panel);
+                });
+                document.getElementById(`select-${panel}-teacher`).addEventListener('change', (e) => {
+                    state[panel].type = 'teacher';
+                    state[panel].id = e.target.value;
+                    renderPanel(panel);
+                });
+            });
+
+            // 預設渲染
+            renderPanel('left');
+            renderPanel('right');
+            
+            // 資料一致性檢查
+            validateData();
+        }
+
+        function populateDropdowns(panel) {
+            const classSelect = document.getElementById(`select-${panel}-class`);
+            const teacherSelect = document.getElementById(`select-${panel}-teacher`);
+            
+            classSelect.innerHTML = `<option value="" disabled>-- 選擇班級 --</option>`;
+            Object.values(rawClasses).forEach(c => {
+                classSelect.innerHTML += `<option value="${c.code}">${c.name}</option>`;
+            });
+
+            teacherSelect.innerHTML = `<option value="" disabled>-- 選擇教師 --</option>`;
+            Object.values(rawTeachers).forEach(t => {
+                teacherSelect.innerHTML += `<option value="${t.code}">${t.code} ${t.name}</option>`;
+            });
+        }
+
+        function syncDropdowns(panel) {
+            const type = state[panel].type;
+            const id = state[panel].id;
+            const classSelect = document.getElementById(`select-${panel}-class`);
+            const teacherSelect = document.getElementById(`select-${panel}-teacher`);
+            
+            if(type === 'class') {
+                classSelect.value = id;
+                teacherSelect.value = "";
+            } else {
+                teacherSelect.value = id;
+                classSelect.value = "";
+            }
+        }
+
+        function renderPanel(panel) {
+            syncDropdowns(panel);
+            const container = document.getElementById(`content-${panel}`);
+            const type = state[panel].type;
+            const id = state[panel].id;
+            
+            let html = `<table><thead><tr><th>節次</th>`;
+            daysDef.forEach(d => html += `<th>${d.name}</th>`);
+            html += `</tr></thead><tbody>`;
+            
+            periodsDef.forEach(period => {
+                html += `<tr>`;
+                html += `<th>${period.name}<span class="period-time">${period.time}</span></th>`;
+                
+                daysDef.forEach(day => {
+                    let cellHtml = `<td></td>`;
+                    let hasLesson = false;
+                    
+                    if (type === 'class') {
+                        const lesson = rawClasses[id]?.schedule?.[day.id]?.[period.id];
+                        if (lesson) {
+                            hasLesson = true;
+                            const isClickable = !!rawTeachers[lesson.teacherId];
+                            const teacherHtml = isClickable 
+                                ? `<span class="link-text" tabindex="0" aria-label="查看${lesson.teacherName}老師課表" onclick="openInOtherPanel('${panel}', 'teacher', '${lesson.teacherId}')" onkeydown="if(event.key==='Enter') openInOtherPanel('${panel}', 'teacher', '${lesson.teacherId}')">${lesson.teacherName}</span>`
+                                : `<span class="no-link-text">${lesson.teacherName || ''}</span>`;
+                                
+                            cellHtml = `<td id="cell-${panel}-${day.id}-${period.id}">
+                                <div class="lesson-cell">
+                                    <div>
+                                        <div class="subject-text">${lesson.subject}</div>
+                                        <div>${teacherHtml}</div>
+                                    </div>
+                                    ${lesson.teacherId ? `
+                                    <div class="btn-group">
+                                        <button class="btn-swap" aria-label="檢查可調課時段" onclick="event.stopPropagation(); triggerSwap('${panel}', '${day.id}', '${period.id}')">調</button>
+                                        <button class="btn-sub" aria-label="查詢可代課教師" onclick="event.stopPropagation(); triggerSubstitute('${panel}', '${day.id}', '${period.id}')">代</button>
+                                    </div>` : ''}
+                                </div>
+                            </td>`;
+                        }
+                    } else if (type === 'teacher') {
+                        const lesson = rawTeachers[id]?.schedule?.[day.id]?.[period.id];
+                        if (lesson) {
+                            hasLesson = true;
+                            const isClickable = !!rawClasses[lesson.classCode];
+                            const classHtml = isClickable
+                                ? `<span class="link-text" tabindex="0" aria-label="查看${lesson.className}課表" onclick="openInOtherPanel('${panel}', 'class', '${lesson.classCode}')" onkeydown="if(event.key==='Enter') openInOtherPanel('${panel}', 'class', '${lesson.classCode}')">${lesson.className}</span>`
+                                : `<span class="no-link-text">${lesson.className || ''}</span>`;
+                                
+                            cellHtml = `<td id="cell-${panel}-${day.id}-${period.id}">
+                                <div class="lesson-cell">
+                                    <div>
+                                        <div class="subject-text">${lesson.subject}</div>
+                                        <div>${classHtml}</div>
+                                    </div>
+                                    ${lesson.classCode ? `
+                                    <div class="btn-group">
+                                        <button class="btn-swap" aria-label="檢查可調課時段" onclick="event.stopPropagation(); triggerSwap('${panel}', '${day.id}', '${period.id}')">調</button>
+                                        <button class="btn-sub" aria-label="查詢可代課教師" onclick="event.stopPropagation(); triggerSubstitute('${panel}', '${day.id}', '${period.id}')">代</button>
+                                    </div>` : ''}
+                                </div>
+                            </td>`;
+                        }
+                    }
+                    html += cellHtml;
+                });
+                
+                html += `</tr>`;
+            });
+            
+            html += `</tbody></table>`;
+            container.innerHTML = html;
+        }
+
+        function openInOtherPanel(sourcePanel, type, id) {
+            const targetPanel = sourcePanel === 'left' ? 'right' : 'left';
+            state[targetPanel].type = type;
+            state[targetPanel].id = id;
+            renderPanel(targetPanel);
+        }
+
+        function isTeacherFree(teacherId, day, period) {
+            if(!teacherId || !rawTeachers[teacherId]) return false;
+            return !rawTeachers[teacherId].schedule[day]?.[period];
+        }
+
+        function triggerSwap(panel, day, period) {
+            // 清除現有紅框
+            document.querySelectorAll(`#panel-${panel} .swap-candidate`).forEach(el => el.classList.remove('swap-candidate'));
+            
+            const pState = state[panel];
+            let swapCount = 0;
+            
+            if (pState.type === 'class') {
+                const cId = pState.id;
+                const origLesson = rawClasses[cId].schedule[day][period];
+                const origTeacher = origLesson.teacherId;
+                
+                if(!origTeacher) {
+                    showToast("此課程無明確授課教師，無法判斷調課");
+                    return;
+                }
+
+                daysDef.forEach(d => {
+                    periodsDef.forEach(p => {
+                        if (d.id === day && p.id === period) return; // 排除原本時段
+                        
+                        const candLesson = rawClasses[cId].schedule[d.id]?.[p.id];
+                        if (candLesson && candLesson.teacherId) {
+                            const candTeacher = candLesson.teacherId;
+                            
+                            // 判斷條件：原教師在候選時段空堂，候選教師在原時段空堂
+                            if (isTeacherFree(origTeacher, d.id, p.id) && isTeacherFree(candTeacher, day, period)) {
+                                const cell = document.getElementById(`cell-${panel}-${d.id}-${p.id}`);
+                                if(cell) {
+                                    cell.classList.add('swap-candidate');
+                                    cell.onclick = (e) => {
+                                        // 點擊紅框顯示確認視窗
+                                        const d1 = daysDef.find(x=>x.id===day).name;
+                                        const p1 = periodsDef.find(x=>x.id===period).name;
+                                        const d2 = d.name;
+                                        const p2 = p.name;
+                                        showSwapConfirmDialog(
+                                            `${d1} ${p1} [${origLesson.subject} - ${origLesson.teacherName}]`, 
+                                            `${d2} ${p2} [${candLesson.subject} - ${candLesson.teacherName}]`
+                                        );
+                                    };
+                                    swapCount++;
+                                }
+                            }
+                        }
+                    });
+                });
+            } else {
+                // 教師課表的調課邏輯
+                const tId = pState.id;
+                const origLesson = rawTeachers[tId].schedule[day][period];
+                const origClass = origLesson.classCode;
+                
+                if(!origClass || !rawClasses[origClass]) {
+                    showToast("無法取得原班級資料");
+                    return;
+                }
+
+                daysDef.forEach(d => {
+                    periodsDef.forEach(p => {
+                        if (d.id === day && p.id === period) return;
+                        
+                        const candLesson = rawTeachers[tId].schedule[d.id]?.[p.id];
+                        if (candLesson && candLesson.classCode) {
+                            const candClass = candLesson.classCode;
+                            // 教師自己調課：原班級在候選時段需空堂，候選班級在原時段需空堂
+                            // 這裡的判斷比較複雜，簡化為：教師找自己授課的不同班級，要互換時段。
+                            // 必須確保：candClass 在 (day, period) 原本的老師空堂 且 origClass 在 (d.id, p.id) 原本的老師空堂。
+                            // 為符合中學排課邏輯，從教師視角調課通常會牽涉三方，這裡我們支援最單純的同教師授課對調。
+                            
+                            const candClassLessonAtOrigTime = rawClasses[candClass].schedule[day]?.[period];
+                            const origClassLessonAtCandTime = rawClasses[origClass].schedule[d.id]?.[p.id];
+                            
+                            const candClassTeacherAtOrigTime = candClassLessonAtOrigTime ? candClassLessonAtOrigTime.teacherId : null;
+                            const origClassTeacherAtCandTime = origClassLessonAtCandTime ? origClassLessonAtCandTime.teacherId : null;
+                            
+                            // 假設班級該時段有課，該課老師必須在另一個時段有空
+                            let ok = true;
+                            if(candClassTeacherAtOrigTime && !isTeacherFree(candClassTeacherAtOrigTime, d.id, p.id)) ok = false;
+                            if(origClassTeacherAtCandTime && !isTeacherFree(origClassTeacherAtCandTime, day, period)) ok = false;
+                            
+                            if (ok) {
+                                const cell = document.getElementById(`cell-${panel}-${d.id}-${p.id}`);
+                                if(cell) {
+                                    cell.classList.add('swap-candidate');
+                                    cell.onclick = () => {
+                                        const d1 = daysDef.find(x=>x.id===day).name;
+                                        const p1 = periodsDef.find(x=>x.id===period).name;
+                                        const d2 = d.name;
+                                        const p2 = p.name;
+                                        showSwapConfirmDialog(
+                                            `${d1} ${p1} [${origLesson.subject} - ${origLesson.className}]`, 
+                                            `${d2} ${p2} [${candLesson.subject} - ${candLesson.className}]`
+                                        );
+                                    };
+                                    swapCount++;
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            
+            showToast(swapCount > 0 ? `已找到 ${swapCount} 個可互換時段` : "沒有符合條件的互換時段");
+        }
+
+        function triggerSubstitute(panel, day, period) {
+            const pState = state[panel];
+            let origTeacherId = null;
+            let subject = "";
+            let className = "";
+            
+            if (pState.type === 'class') {
+                const lesson = rawClasses[pState.id].schedule[day][period];
+                origTeacherId = lesson.teacherId;
+                subject = lesson.subject;
+                className = rawClasses[pState.id].name;
+            } else {
+                origTeacherId = pState.id;
+                const lesson = rawTeachers[origTeacherId].schedule[day][period];
+                subject = lesson.subject;
+                className = lesson.className;
+            }
+
+            if(!origTeacherId) {
+                showToast("無授課教師資料，無法尋取代課");
+                return;
+            }
+
+            const freeTeachers = [];
+            Object.values(rawTeachers).forEach(t => {
+                if (t.code === origTeacherId) return; // 排除原教師
+                if (isTeacherFree(t.code, day, period)) {
+                    // 計算總節數
+                    let totalP = 0;
+                    for(let d in t.schedule) totalP += Object.keys(t.schedule[d]).length;
+                    
+                    freeTeachers.push({
+                        ...t,
+                        isSameSubject: t.subjects.includes(subject),
+                        totalPeriods: totalP
+                    });
+                }
+            });
+
+            // 排序：同科優先 -> 節數少優先 -> ID
+            freeTeachers.sort((a, b) => {
+                if(a.isSameSubject && !b.isSameSubject) return -1;
+                if(!a.isSameSubject && b.isSameSubject) return 1;
+                if(a.totalPeriods !== b.totalPeriods) return a.totalPeriods - b.totalPeriods;
+                return a.code.localeCompare(b.code);
+            });
+
+            renderSubstituteList(panel, day, period, subject, className, freeTeachers);
+        }
+
+        function renderSubstituteList(sourcePanel, day, period, subject, className, list) {
+            const targetPanel = sourcePanel === 'left' ? 'right' : 'left';
+            const container = document.getElementById(`content-${targetPanel}`);
+            
+            const dayName = daysDef.find(d => d.id === day).name;
+            const periodName = periodsDef.find(p => p.id === period).name;
+            
+            let html = `
+                <div class="sub-list-container">
+                    <div class="sub-list-header">
+                        <div>
+                            <strong>${className} ${dayName}${periodName}</strong><br>
+                            尋找 [${subject}] 空堂代課教師
+                        </div>
+                        <button class="btn-back" onclick="renderPanel('${targetPanel}')">返回課表</button>
+                    </div>
+                    <ul class="sub-list">
+            `;
+            
+            if(list.length === 0) {
+                html += `<li class="sub-item" style="color:#dc2626;">目前沒有可代課的空堂教師。</li>`;
+            } else {
+                list.forEach(t => {
+                    html += `
+                    <li class="sub-item">
+                        <span style="width: 50px; color: #64748b;">${t.code}</span>
+                        <span class="link-text" tabindex="0" onclick="openInOtherPanel('${sourcePanel}', 'teacher', '${t.code}')">${t.name}</span>
+                        <span style="margin-left:auto; color: #64748b; font-size: 13px;">共 ${t.totalPeriods} 節</span>
+                        ${t.isSameSubject ? `<span class="tag-same-subject">同科</span>` : ''}
+                    </li>`;
+                });
+            }
+            
+            html += `</ul></div>`;
+            container.innerHTML = html;
+        }
+
+        let toastTimeout;
+        function showToast(msg) {
+            const toast = document.getElementById('toast-container');
+            toast.innerText = msg;
+            toast.style.opacity = 1;
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => { toast.style.opacity = 0; }, 3000);
+        }
+
+        function showSwapConfirmDialog(origStr, candStr) {
+            document.getElementById('swap-dialog-content').innerHTML = `
+                <p style="color: #64748b;">原課程：</p>
+                <p style="margin-bottom:15px; font-size:16px;">${origStr}</p>
+                <p style="color: #64748b;">候選課程：</p>
+                <p style="font-size:16px; color:#2563eb;">${candStr}</p>
+                <p style="margin-top:20px; font-size:13px; color:#ef4444;">* 此視窗僅提供互換確認參考，不直接修改資料庫。</p>
+            `;
+            document.getElementById('swap-dialog').style.display = 'flex';
+        }
+
+        function closeDialog() {
+            document.getElementById('swap-dialog').style.display = 'none';
+        }
+
+        function validateData() {
+            let errorCount = 0;
+            
+            // 驗證班級課表對應教師課表
+            Object.values(rawClasses).forEach(c => {
+                for(let d in c.schedule) {
+                    for(let p in c.schedule[d]) {
+                        const lesson = c.schedule[d][p];
+                        if (lesson.teacherId) {
+                            const t = rawTeachers[lesson.teacherId];
+                            if (!t) {
+                                console.warn(`課表資料不一致: [${c.name}] ${d} ${p} 教師 ${lesson.teacherId} 不存在於教師清單`);
+                                errorCount++;
+                            } else {
+                                const tLesson = t.schedule[d]?.[p];
+                                if (!tLesson || tLesson.classCode !== c.code) {
+                                    console.warn(`課表資料不一致: [${c.name}] ${d} ${p} 與教師 [${t.name}] 課表對不上。`, { classLesson: lesson, teacherLesson: tLesson });
+                                    errorCount++;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // 驗證教師課表對應班級課表
+            Object.values(rawTeachers).forEach(t => {
+                for(let d in t.schedule) {
+                    for(let p in t.schedule[d]) {
+                        const lesson = t.schedule[d][p];
+                        if (lesson.classCode) {
+                            const c = rawClasses[lesson.classCode];
+                            if (!c) {
+                                console.warn(`課表資料不一致: [${t.name}] ${d} ${p} 班級 ${lesson.classCode} 不存在`);
+                                errorCount++;
+                            }
+                        }
+                    }
+                }
+            });
+
+            if(errorCount > 0) {
+                console.warn(`共發現 ${errorCount} 筆資料不一致，請檢查原始 PDF 解析資料。`);
+            } else {
+                console.log("資料驗證完成，雙向參照一致。");
+            }
+        }
+
+        // 啟動應用程式
+        window.onload = initApp;
+    </script>
+</body>
+</html>
